@@ -1,9 +1,12 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\EmailVerificationController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\Auth\UpdatePasswordController;
 use App\Http\Controllers\ProfileImageController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\SolicitudTutoriaController;
 use App\Http\Controllers\DisponibilidadTutorController;
@@ -15,6 +18,19 @@ use Illuminate\Support\Facades\Route;
 // Rutas públicas
 Route::post('/register', [RegisterController::class, 'register']);
 Route::post('/login', [LoginController::class, 'login']);
+Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:6,1');
+Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:6,1');
+Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+    ->middleware(['signed', 'throttle:6,1'])
+    ->name('verification.verify');
+Route::get('/password/reset/{token}', function (Request $request, string $token) {
+    $url = rtrim((string) config('services.web.base_url'), '/').'/reset-password?'.http_build_query([
+        'token' => $token,
+        'email' => $request->query('email', ''),
+    ]);
+
+    return redirect($url);
+})->name('password.reset');
 
 // Ruta para obtener las carreras activas (la usa el formulario de registro)
 Route::get('/carreras', function () {
@@ -28,6 +44,11 @@ Route::get('/user/image/{userId}', [ProfileImageController::class, 'show'])
 
 // Rutas protegidas (requieren token)
 Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/email/verification-notification', [EmailVerificationController::class, 'resend'])
+        ->middleware('throttle:6,1');
+});
+
+Route::middleware(['auth:sanctum', 'verified'])->group(function () {
     Route::get('/user', function (Request $request, ProfileImageController $images) {
         // Obtiene el usuario autenticado mediante el token de Sanctum.
         $user = $request->user();
@@ -40,6 +61,7 @@ Route::middleware('auth:sanctum')->group(function () {
    // Rutas para actualizar la imagen de perfil
     Route::post('/user/image', [ProfileImageController::class, 'store']);
     Route::delete('/user/image', [ProfileImageController::class, 'destroy']);
+    Route::patch('/user/profile', [ProfileController::class, 'update']);
 
     // Ruta para actualizar la contraseña del usuario autenticado
     Route::put('/user/password', [UpdatePasswordController::class, 'update']);
@@ -78,6 +100,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // ==========================================
     // Rutas para la gestión de carreras y materias
     Route::get('/admin/carreras', [AdminController::class, 'listCarreras']);
+    Route::get('/admin/reports', [AdminController::class, 'reports']);
     Route::post('/admin/carreras', [AdminController::class, 'storeCarrera']);
     Route::put('/admin/carreras/{id}', [AdminController::class, 'updateCarrera']);
     Route::delete('/admin/carreras/{id}', [AdminController::class, 'destroyCarrera']);

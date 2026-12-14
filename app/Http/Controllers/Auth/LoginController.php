@@ -32,6 +32,14 @@ class LoginController extends Controller
             ], 422);
         }
 
+        if (! $user->hasVerifiedEmail()) {
+            return response()->json([
+                'message' => 'Verifica tu correo institucional antes de iniciar sesión.',
+                'code' => 'email_not_verified',
+                'token' => $user->createToken('email-verification')->plainTextToken,
+            ], 403);
+        }
+
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([

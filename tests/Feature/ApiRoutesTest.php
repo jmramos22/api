@@ -12,6 +12,9 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class ApiRoutesTest extends TestCase
@@ -35,19 +38,106 @@ class ApiRoutesTest extends TestCase
         $this->assertNotContains('Biología', $names);
     }
 
-    public function test_register_creates_a_user_and_returns_a_bearer_token(): void
+    public function test_register_creates_an_unverified_user_and_sends_a_verification_notice(): void
     {
+        Notification::fake();
+
         $response = $this->postJson('/api/register', [
             'nombre' => 'Ana',
             'apellido' => 'López',
             'correo_institucional' => 'ana@uas.edu.mx',
-            'password' => 'secure-pass-123',
+            'password' => 'Secure-pass-123!',
             'carrera' => 'Licenciatura en Informática',
         ]);
 
         $response->assertCreated()
             ->assertJsonStructure(['token', 'user' => ['id_usuario', 'correo_institucional']]);
         $this->assertDatabaseHas('users', ['correo_institucional' => 'ana@uas.edu.mx']);
+
+        $user = User::where('correo_institucional', 'ana@uas.edu.mx')->firstOrFail();
+        $this->assertFalse($user->hasVerifiedEmail());
+        Notification::assertSentTo($user, \App\Notifications\VerifyInstitutionalEmail::class);
+        $this->withToken($response->json('token'))->getJson('/api/user')->assertForbidden();
+    }
+
+    public function test_email_verification_requires_a_valid_signed_link(): void
+    {
+        $user = $this->createUser();
+        $user->forceFill(['email_verified_at' => null])->save();
+        $url = URL::temporarySignedRoute(
+            'verification.verify',
+            now()->addMinutes(10),
+            ['id' => $user->id_usuario, 'hash' => sha1($user->getEmailForVerification())],
+        );
+
+        $this->get($url)
+            ->assertRedirect(config('services.web.base_url').'/email/verified');
+        $this->assertNotNull($user->fresh()->email_verified_at);
+
+        $this->get($url)->assertRedirect(config('services.web.base_url').'/email/verified');
+    }
+
+    public function test_password_reset_changes_the_password_and_revokes_existing_tokens(): void
+    {
+        $user = $this->createUser();
+        $user->createToken('existing');
+        $resetToken = Password::createToken($user);
+
+        $this->postJson('/api/reset-password', [
+            'token' => $resetToken,
+            'email' => $user->correo_institucional,
+            'password' => 'New-secure-123!',
+            'password_confirmation' => 'New-secure-123!',
+        ])->assertOk();
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+        $this->postJson('/api/login', [
+            'correo_institucional' => $user->correo_institucional,
+            'password' => 'correct-password',
+        ])->assertUnprocessable();
+        $this->postJson('/api/login', [
+            'correo_institucional' => $user->correo_institucional,
+            'password' => 'New-secure-123!',
+        ])->assertOk();
+    }
+
+    public function test_users_can_update_their_profile_and_only_students_can_change_career(): void
+    {
+        $student = $this->createUser();
+        $token = $student->createToken('student')->plainTextToken;
+
+        $this->withToken($token)->patchJson('/api/user/profile', [
+            'nombre' => 'Ana María',
+            'carrera' => 'Licenciatura en Informática',
+        ])->assertOk()
+            ->assertJsonPath('user.nombre', 'Ana María')
+            ->assertJsonPath('user.carrera', 'Licenciatura en Informática');
+
+        $tutor = $this->createUser('TUTOR', 'tutor@uas.edu.mx');
+        $this->withFreshToken($tutor->createToken('tutor')->plainTextToken)
+            ->patchJson('/api/user/profile', ['carrera' => 'Actuaría'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('carrera');
+    }
+
+    public function test_admin_reports_are_restricted_to_administrators(): void
+    {
+        $admin = $this->createUser('ADMIN', 'admin@uas.edu.mx');
+        $student = $this->createUser('ESTUDIANTE', 'student@uas.edu.mx');
+
+        $this->withToken($admin->createToken('admin')->plainTextToken)
+            ->getJson('/api/admin/reports')
+            ->assertOk()
+            ->assertJsonStructure([
+                'totales' => ['usuarios', 'tutores', 'solicitudes', 'pendientes', 'completadas'],
+                'estados',
+                'ultimos_seis_meses',
+                'tutores_destacados',
+            ]);
+
+        $this->withFreshToken($student->createToken('student')->plainTextToken)
+            ->getJson('/api/admin/reports')
+            ->assertForbidden();
     }
 
     public function test_login_rejects_invalid_credentials_and_returns_a_token_for_valid_credentials(): void
@@ -640,6 +730,7 @@ class ApiRoutesTest extends TestCase
             'apellido' => 'López',
             'correo_institucional' => $email,
             'password' => Hash::make('correct-password'),
+            'email_verified_at' => now(),
             'carrera' => 'Actuaría',
             'rol' => $role,
         ]);

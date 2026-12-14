@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1.7
-
 # =========================================================
 # Plantilla Docker multi-stage para Laravel 13
 # Taller Integrador de Especialización
@@ -82,6 +80,9 @@ WORKDIR /var/www/html
 
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-laravel.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/99-opcache.ini
+COPY --chown=laravel:laravel docker/php/entrypoint.sh /usr/local/bin/laravel-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/laravel-entrypoint \
+    && chmod +x /usr/local/bin/laravel-entrypoint
 
 
 RUN mkdir -p /var/www/html/vendor \
@@ -108,6 +109,7 @@ COPY --from=vendor /usr/bin/composer /usr/bin/composer
 USER laravel
 
 EXPOSE 9000
+ENTRYPOINT ["laravel-entrypoint"]
 CMD ["php-fpm"]
 
 # -----------------------------------------------------
@@ -120,14 +122,15 @@ ENV APP_ENV=production \
 
 COPY --chown=laravel:laravel . .
 COPY --from=vendor --chown=laravel:laravel /app/vendor ./vendor
+COPY --from=vendor /usr/bin/composer /usr/bin/composer
 COPY --from=assets --chown=laravel:laravel /app/public/build ./public/build
 
 RUN composer dump-autoload --optimize --classmap-authoritative \
-    && php artisan config:cache \
-    && php artisan route:cache \
-    && php artisan view:cache
+    && mkdir -p storage/app/keys storage/app/private storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R laravel:laravel storage bootstrap/cache
 
 USER laravel
 
 EXPOSE 9000
+ENTRYPOINT ["laravel-entrypoint"]
 CMD ["php-fpm"]

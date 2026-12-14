@@ -6,6 +6,7 @@ use App\Models\Carrera;
 use App\Models\Materia;
 use App\Models\SolicitudTutoria;
 use App\Models\User;
+use App\Notifications\TutoringStatusChanged;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -202,6 +203,8 @@ class SolicitudTutoriaController extends Controller
             ]);
         });
 
+        $solicitud->loadMissing('tutor')->tutor->notify(new TutoringStatusChanged($solicitud));
+
         return response()->json([
             'message' => 'La solicitud de tutoría se envió correctamente.',
             'solicitud' => $solicitud->load([
@@ -266,6 +269,12 @@ class SolicitudTutoriaController extends Controller
                 'materia:id,nombre',
             ]);
         });
+
+        $solicitud->loadMissing(['estudiante', 'tutor']);
+        $recipient = $request->user()->rol === 'TUTOR'
+            ? $solicitud->estudiante
+            : $solicitud->tutor;
+        $recipient->notify(new TutoringStatusChanged($solicitud));
 
         return response()->json([
             'message' => 'El estado de la solicitud se actualizó correctamente.',

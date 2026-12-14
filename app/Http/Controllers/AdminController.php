@@ -15,6 +15,60 @@ use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
+    public function reports(Request $request)
+    {
+        $this->checkAdmin($request);
+
+        $requests = SolicitudTutoria::query();
+        $monthly = collect(range(5, 0))->map(function (int $monthsAgo) use ($requests) {
+            $month = now()->startOfMonth()->subMonths($monthsAgo);
+            $start = $month->copy();
+            $end = $month->copy()->endOfMonth();
+            $query = (clone $requests)->whereBetween('fecha_hora', [$start, $end]);
+
+            return [
+                'mes' => $month->format('Y-m'),
+                'solicitudes' => (clone $query)->count(),
+                'completadas' => (clone $query)->where('estado', 'COMPLETADA')->count(),
+                'promedio_calificacion' => (clone $query)->whereNotNull('calificacion')->avg('calificacion'),
+            ];
+        })->values();
+
+        $topTutors = SolicitudTutoria::query()
+            ->selectRaw('tutor_id, COUNT(*) as sesiones, AVG(calificacion) as promedio_calificacion')
+            ->where('estado', 'COMPLETADA')
+            ->groupBy('tutor_id')
+            ->with('tutor:id_usuario,nombre,apellido')
+            ->orderByDesc('sesiones')
+            ->limit(5)
+            ->get()
+            ->map(fn (SolicitudTutoria $solicitud) => [
+                'tutor' => trim(($solicitud->tutor?->nombre ?? '').' '.($solicitud->tutor?->apellido ?? '')),
+                'sesiones' => (int) $solicitud->sesiones,
+                'promedio_calificacion' => $solicitud->promedio_calificacion === null
+                    ? null
+                    : round((float) $solicitud->promedio_calificacion, 2),
+            ]);
+
+        return response()->json([
+            'totales' => [
+                'usuarios' => User::query()->count(),
+                'tutores' => User::query()->where('rol', 'TUTOR')->count(),
+                'solicitudes' => (clone $requests)->count(),
+                'pendientes' => (clone $requests)->where('estado', 'PENDIENTE')->count(),
+                'completadas' => (clone $requests)->where('estado', 'COMPLETADA')->count(),
+                'calificacion_promedio' => (clone $requests)->whereNotNull('calificacion')->avg('calificacion'),
+            ],
+            'estados' => (clone $requests)
+                ->selectRaw('estado, COUNT(*) as total')
+                ->groupBy('estado')
+                ->orderBy('estado')
+                ->get(),
+            'ultimos_seis_meses' => $monthly,
+            'tutores_destacados' => $topTutors,
+        ]);
+    }
+
     /**
      * Verifica que el usuario autenticado sea Administrador.
      */

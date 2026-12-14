@@ -30,12 +30,13 @@ class RegisterController extends Controller
             'rol' => 'ESTUDIANTE',
         ]);
 
+        $user->sendEmailVerificationNotification();
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
             'message' => 'Usuario registrado exitosamente.',
             'token' => $token,
-            'generated_password' => $password,
+            'email_verified' => false,
             'user' => $user,
         ], 201);
     }

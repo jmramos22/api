@@ -6,10 +6,12 @@ use App\Models\Carrera;
 use App\Models\DisponibilidadTutor;
 use App\Models\Materia;
 use App\Models\User;
+use App\Notifications\TutoringStatusChanged;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class TutorWorkflowTest extends TestCase
@@ -63,6 +65,8 @@ class TutorWorkflowTest extends TestCase
 
     public function test_tutor_availability_can_be_published_reserved_released_and_deleted(): void
     {
+        Notification::fake();
+
         $career = Carrera::where('nombre', 'Licenciatura en Informática')->firstOrFail();
         $student = $this->createUser('ESTUDIANTE', 'student@uas.edu.mx', $career->nombre);
         $tutor = $this->createUser('TUTOR', 'tutor@uas.edu.mx', $career->nombre);
@@ -106,6 +110,7 @@ class TutorWorkflowTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('solicitud.disponibilidad_id', $availabilityId)
             ->json('solicitud.id');
+        Notification::assertSentTo($tutor, TutoringStatusChanged::class);
         $this->assertDatabaseHas('solicitudes_tutoria', [
             'id' => $requestId,
             'fecha_hora' => $start->format('Y-m-d H:i:s'),
@@ -131,6 +136,7 @@ class TutorWorkflowTest extends TestCase
         $this->withFreshToken($tutorToken)
             ->patchJson("/api/tutoring/requests/{$requestId}/status", ['estado' => 'RECHAZADA'])
             ->assertOk();
+        Notification::assertSentTo($student, TutoringStatusChanged::class);
 
         $this->withFreshToken($studentToken)
             ->getJson("/api/tutoring/tutors/{$tutor->id_usuario}/availability")
@@ -296,6 +302,7 @@ class TutorWorkflowTest extends TestCase
             'apellido' => 'López',
             'correo_institucional' => $email,
             'password' => Hash::make('correct-password'),
+            'email_verified_at' => now(),
             'carrera' => $career,
             'rol' => $role,
         ]);

@@ -6,6 +6,9 @@
 !.env.example
 node_modules
 vendor
+/public/build
+/public/hot
+bootstrap/cache/*
 storage/logs/*
 storage/framework/cache/*
 storage/framework/sessions/*

@@ -3,23 +3,31 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Crea un usuario de prueba para disponer de una cuenta inicial en la base de datos.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
+        $this->call(CurriculumSeeder::class);
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        $adminEmail = Str::lower(trim((string) env('ADMIN_EMAIL')));
+        $adminPassword = (string) env('ADMIN_PASSWORD');
+
+        if ($adminEmail !== '' && $adminPassword !== '') {
+            User::query()->firstOrCreate(
+                ['correo_institucional' => $adminEmail],
+                [
+                    'nombre' => 'Administrador',
+                    'apellido' => 'del sistema',
+                    'password' => Hash::make($adminPassword),
+                    'carrera' => '',
+                    'rol' => 'ADMIN',
+                    'is_active' => true,
+                ],
+            );
+        }
     }
 }
